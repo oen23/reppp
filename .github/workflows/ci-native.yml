@@ -1,0 +1,50 @@
+name: Flask CI
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    env:
+      # модуль application/__init__.py импортирует пакеты как app, controllers,
+      # configs, extensions — поэтому каталог application должен быть в PYTHONPATH
+      PYTHONPATH: ${{ github.workspace }}/application
+      FLASK_APP: manage.py
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade "pip<24"
+          pip install -r requirements.txt
+          pip install "Werkzeug==0.16.1" "MarkupSafe==1.1.1" "itsdangerous==0.24" "click==6.7" "SQLAlchemy==1.2.19"
+
+      - name: Initialize SQLite database
+        run: |
+          python manage.py db upgrade
+          ls -l todo.sqlite
+
+      - name: Smoke test Flask server
+        run: |
+          python manage.py runserver > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sSf http://127.0.0.1:7345/ > /dev/null; then
+              echo "Flask server answered on http://127.0.0.1:7345/"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server did not start"; cat server.log; exit 1
